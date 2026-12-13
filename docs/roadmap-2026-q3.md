@@ -1,9 +1,11 @@
 # cliany-site 2026 Q3 路线图
 
 - **制定日期：** 2026-06-10
-- **校准日期：** 2026-10-28
+- **校准日期：** 2026-11-12
 
-- **基线版本：** v0.16.396 源码；[已核对395收据](https://github.com/pearjelly/cliany.site/pull/118#issuecomment-6461125771)，源码不是正式发布收据。
+- **基线版本：** v0.16.400 组合候选源码，尚未发布。
+- **已核对的正式版：** v0.16.398（[三端发布与正式包验收](https://github.com/pearjelly/cliany.site/pull/126#issuecomment-6815068430)）。
+- **较早正式版：** [v0.16.397](https://github.com/pearjelly/cliany.site/pull/125#issuecomment-6813013687)、[v0.16.396](https://github.com/pearjelly/cliany.site/pull/121#issuecomment-6811949279)。
 - **10月17日的上一公开版本：** v0.16.390（三端分发已验证；正式包新生成验收仍失败）
 - **目标周期：** 滚动维护（2026-09-08 起）
 - **公开视图：** [public-roadmap.md](public-roadmap.md)
@@ -13,7 +15,21 @@
 
 cliany-site 要成为「把真实网页工作流沉淀成可复用 CLI/SDK/API 能力」的开源项目，而不是只展示一次性浏览器自动化 demo 的玩具。
 
-## 10月28日当前优先级
+## 11月12日当前优先级
+
+正式 0.16.398 修复初始化期临时同名输入框造成的过早拒绝，并在执行前拦截同一轮连续点击同一个实测跨页链接。通过的候选包、最终 master 和实际 PyPI 安装包分别完成 3/3 个真实工作流、9/9 次返回行核对。[首个候选的重复点击失败](user-evidence/2026-11-12-duplicate-navigation-plan.md)与后续上游失败原样保留。修复不代表已查明 [Issue #124](https://github.com/pearjelly/cliany.site/issues/124) 的间歇公网失败。
+
+[v0.16.399 候选](releases/v0.16.399-draft.md)一起修复两个首用问题：[PR #129](https://github.com/pearjelly/cliany.site/pull/129)在严格预检拦截格式错误的模型回复，[PR #127](https://github.com/pearjelly/cliany.site/pull/127)在最终 JSON 保留最后一次请求的脱敏失败分类。两份独立验证不替代组合候选及最终 master 的完整门禁。
+
+[v0.16.400 组合候选](releases/v0.16.400-draft.md)准备将浏览器列表定位、明确零匹配、返回前缀和安装兼容检查一起交付。优先保护 v0.16.399 的既有验收，再复核新组合包的 Python 文档和 crates.io 工作流。固定候选包仍在本地，公开运行时、公开包和重放门禁全部通过前不晋级。
+
+后续候选纳入[输入框未出现时的就绪判断](user-evidence/2026-11-12-missing-input-readiness.md)。原 Python Docs 失败另存；受控误报修正不等于确认原失败根因。
+
+候选同时纳入[实时预检排查提示](user-evidence/2026-11-12-doctor-live-recovery-hint.md)和[诊断地址保护](user-evidence/2026-11-12-doctor-endpoint-privacy.md)。受控配置验证与真实模型门禁分开，不能补记早期失败。
+
+独立试用固定 0.16.387，有效反馈 0/2 人。A/B、首次失败、帮助和重试分开，维护者复测不计入。上海时间 11 月 12 日已正式发布三版，当天不再发版，也不据此晋级案例。
+
+## 10月28日断开清理发版前历史
 
 正式395已通过源码、最终master、正式包与三端门禁。新的[受控断开取消](user-evidence/2026-10-28-chrome-disconnect-cleanup.md)在实际395中遗留自建Chrome和端口；396候选确保断开异常时仍清理本连接的进程，并保留原取消或未处理异常，外部复用浏览器不终止。首轮错误地预期TimeoutError传播的测试保留为测试设计失败，它原本属于已处理的OSError。此改动不解释Issue116旧超时。完整门禁须在396新源码、最终master和正式包分别重跑。新鲜在线检查为当天2/3，tag前再次核对。独立试用仍固定387、人次0/2；A/B、首次失败、帮助和重试分开，维护者不计入。不为配额发布或晋级案例。
 

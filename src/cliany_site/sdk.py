@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from cliany_site.browser.cdp import CDPConnection
 
+from cliany_site.browser.navigation import NavigationTransportError, classify_navigation_transport
 from cliany_site.config import get_config
 from cliany_site.errors import (
     CDP_UNAVAILABLE,
@@ -58,6 +59,10 @@ def _browser_unavailable_response() -> dict[str, Any]:
         "请检查 Chrome 是否运行以及 CDP 地址和端口配置；运行 cliany-site doctor --json 后重试。",
         details={"phase": "browser_connect"},
     )
+
+
+def _navigation_transport_response(exc: NavigationTransportError) -> dict[str, Any]:
+    return error_response("E_PAGE_NOT_READY", str(exc), exc.hint, details=exc.details)
 
 
 # ---------------------------------------------------------------------------
@@ -191,8 +196,10 @@ class ClanySite:
                     else "请检查请求与服务配置。" if not e.retryable
                     else "请稍后重试；如果持续失败，请检查服务地址和上游状态。"
                 ),
-                details={"retryable": e.retryable, "status_code": e.status_code, "phase": "llm_invoke"},
+                details=e.invocation_details,
             )
+        except NavigationTransportError as e:
+            return _navigation_transport_response(e)
         except ConnectionError as e:
             return error_response(CDP_UNAVAILABLE, str(e), "请确保 Chrome CDP 可用")
         except DataCommandQualityError as e:
@@ -405,6 +412,7 @@ class ClanySite:
 
         from cliany_site.action_runtime import substitute_parameters
 
+        result_limit: int | None = None
         if generated_command:
             from cliany_site.codegen.naming import argument_parameter_names
             from cliany_site.codegen.params import (
@@ -413,6 +421,7 @@ class ClanySite:
                 build_param_overrides,
             )
             from cliany_site.explorer.models import ActionStep
+            from cliany_site.extract import LIST_EXTRACT_LIMIT
 
             try:
                 recorded_actions = [ActionStep(**action) for action in actions_data]
@@ -425,6 +434,14 @@ class ClanySite:
                 arg["name"] for arg in command_args
                 if isinstance(arg, dict) and isinstance(arg.get("name"), str)
             })
+            if cmd_def.get("result_limit") is True:
+                allowed_params = sorted(set(allowed_params) | {"limit"})
+                if params is not None and "limit" in params:
+                    requested = params["limit"]
+                    if type(requested) is not int or not 1 <= requested <= LIST_EXTRACT_LIMIT:
+                        return error_response("E_INVALID_PARAM", f"limit 必须是 1 到 {LIST_EXTRACT_LIMIT} 的整数")
+                    result_limit = requested
+                    params = {name: value for name, value in params.items() if name != "limit"}
             unknown_params = sorted(str(name) for name in (params or {}) if name not in allowed_params)
             if unknown_params:
                 return error_response(
@@ -526,7 +543,7 @@ class ClanySite:
                 dry_run=dry_run,
                 extraction_results=extraction_results,
             )
-            from cliany_site.extract_quality import evaluate_extract_quality
+            from cliany_site.extract_quality import evaluate_extract_quality, project_result_rows
 
             extracts = [
                 {
@@ -547,6 +564,11 @@ class ClanySite:
                 "empty" if any(item["status"] == "empty" for item in extracts) else "ok"
             )
             quality = {"ok": quality_status in ("ok", "not_applicable"), "status": quality_status, "extracts": extracts}
+            if result_limit is not None and len(extraction_results) == 1:
+                result_item = extraction_results[0]
+                rows = result_item.get("data")
+                if result_item.get("extract_mode") == "list" and isinstance(rows, list):
+                    result_item["data"] = project_result_rows(rows, result_limit, quality)
             requires_data = any(action.get("type") == "extract" for action in actions_data) or (
                 command.lower().replace("_", "-").startswith(("list-", "search-", "read-", "extract-"))
             )
@@ -569,6 +591,8 @@ class ClanySite:
                     "quality": quality,
                 }
             )
+        except NavigationTransportError as e:
+            return _navigation_transport_response(e)
         except Exception as e:
             return error_response(
                 EXECUTION_FAILED,
@@ -828,8 +852,11 @@ class ClanySite:
         except (CdpError, ConnectionError, TimeoutError):
             return _browser_unavailable_response()
         try:
-            await browser_session.navigate_to(url, new_tab=False)
+            with classify_navigation_transport():
+                await browser_session.navigate_to(url, new_tab=False)
             return success_response({"url": url, "status": "navigated"})
+        except NavigationTransportError as e:
+            return _navigation_transport_response(e)
         except (OSError, RuntimeError, TimeoutError) as e:
             if isinstance(e, TimeoutError) or (
                 isinstance(e, RuntimeError) and str(e).startswith("Page.navigate() timed out after ")

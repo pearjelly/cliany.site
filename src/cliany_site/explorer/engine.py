@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import click
 import httpx
@@ -20,8 +20,11 @@ import httpx
 from cliany_site.action_runtime import _score_candidate, execute_action_steps, normalize_navigation_url
 from cliany_site.browser.axtree import capture_axtree, serialize_axtree
 from cliany_site.browser.cdp import CDPConnection
+from cliany_site.browser.navigation import NavigationTransportError, classify_navigation_transport
 from cliany_site.browser.screenshot import capture_screenshot
+from cliany_site.browser.search_result import ground_empty_result_recipe
 from cliany_site.browser.selector import (
+    MAIN_RESULT_LIST_SCOPE,
     format_read_only_extract_candidates,
     format_selector_candidates_section,
     ground_extract_target,
@@ -41,6 +44,7 @@ from cliany_site.config import get_config
 from cliany_site.errors import (
     DataCommandQualityError,
     ExploreContractError,
+    LlmFailureReason,
     LlmResponseFormatError,
     LlmUnavailableError,
 )
@@ -129,6 +133,37 @@ def _ambiguous_action_targets(
     return failures
 
 
+def _bind_explicit_empty_result(result: ExploreResult, observations: dict[int, dict], message: str) -> None:
+    error = ExploreContractError(
+        "无法证实零结果约定：需要单个允许零匹配的搜索命令，并实际观测输入、提交、结果地址和主标题",
+        reason="empty_result_query_unbound",
+    )
+    if len(result.commands) != 1:
+        raise error
+    command = result.commands[0]
+    if command.expects_nonempty or len(command.action_steps) != 3 or len(command.args) != 1:
+        raise error
+    typed_index, submitted_index, extract_index = command.action_steps
+    typed, submitted, extract = (result.actions[index] for index in command.action_steps)
+    if (typed.action_type != "type" or submitted.action_type not in {"click", "submit"}
+            or extract.action_type != "extract" or extract.extract_mode != "list"
+            or extract.extract_target.get("scope") != MAIN_RESULT_LIST_SCOPE
+            or not typed.page_url or not (typed_index < submitted_index < extract_index)):
+        raise error
+    observed = observations.get(extract_index, {})
+    context = observed.get("main_result_context") or {}
+    if context.get("collections") != 1 or context.get("busy") is not False:
+        raise error
+    overrides = build_param_overrides(command.args, command.action_steps, result.actions)
+    recipe = ground_empty_result_recipe(
+        typed.page_url, observed.get("url") or "", context.get("heading") or "", typed.value,
+        overrides.get(typed_index, typed.value), message,
+    )
+    if recipe is None:
+        raise error
+    extract.extract_target = {**extract.extract_target, "empty_result": recipe}
+
+
 def _invalid_extract_targets(actions: list[dict[str, Any]], tree: dict[str, Any]) -> list[dict[str, int]]:
     if not actions or not tree.get("extract_candidates"):
         return []
@@ -144,6 +179,39 @@ def _invalid_extract_targets(actions: list[dict[str, Any]], tree: dict[str, Any]
     return failures
 
 
+def _observed_form_transition(action: ActionStep | None, url: str) -> bool:
+    if (action is None or not action.page_url or not url or action.page_url == url
+            or not (action.action_type == "submit" or
+                    (action.action_type == "click" and action.target_attributes.get("type") == "submit"))):
+        return False
+    try:
+        source, destination = urlsplit(action.page_url), urlsplit(url)
+    except ValueError:
+        return False
+    return (source.scheme in {"http", "https"} and source.scheme == destination.scheme
+            and bool(source.netloc) and source.netloc.casefold() == destination.netloc.casefold())
+
+
+async def _observe_pending_submitted_list(
+    session: Any, actions: list[dict[str, Any]], url: str, *, include_main_result_context: bool,
+) -> dict[str, Any] | None:
+    deadline = time.monotonic() + _EXTRACT_GROUNDING_TIMEOUT_SECONDS
+    try:
+        async with asyncio.timeout(_EXTRACT_GROUNDING_TIMEOUT_SECONDS):
+            while True:
+                snapshot = (
+                    await capture_axtree(session, include_main_result_context=True)
+                    if include_main_result_context else await capture_axtree(session)
+                )
+                if time.monotonic() >= deadline or snapshot.get("url") != url:
+                    return None
+                if snapshot.get("extract_candidates") and not _invalid_extract_targets(actions, snapshot):
+                    return snapshot
+                await asyncio.sleep(0.5)
+    except TimeoutError:
+        return None
+
+
 def _invalid_value_action_targets(actions: list[dict[str, Any]], selector_map: dict[str, dict]) -> list[dict[str, Any]]:
     failures = []
     for index, action in enumerate(actions):
@@ -153,6 +221,49 @@ def _invalid_value_action_targets(actions: list[dict[str, Any]], selector_map: d
             kind, str(selected.get("role") or ""), selected.get("attributes"),
         ):
             failures.append({"action_index": index, "action_type": kind, "target_role": "link"})
+    return failures
+
+
+def _unobserved_navigation_clicks(
+    actions: list[dict[str, Any]], selector_map: dict[str, dict], current_url: str,
+) -> list[dict[str, int | str]]:
+    """Find clicks planned from the same observation after a likely document transition."""
+    try:
+        current = urlsplit(current_url)
+    except ValueError:
+        return []
+    if current.scheme not in {"http", "https"} or not current.netloc:
+        return []
+    failures = []
+    for index in range(1, len(actions)):
+        previous, action = actions[index - 1], actions[index]
+        previous_ref = str(previous.get("ref") or "").removeprefix("@")
+        ref = str(action.get("ref") or "").removeprefix("@")
+        if (previous.get("type") != "click" or action.get("type") != "click"
+                or not previous_ref or not ref or not isinstance(selector_map.get(ref), dict)):
+            continue
+        selected = selector_map.get(previous_ref)
+        if not isinstance(selected, dict) or selected.get("role") != "link" or selected.get("tag_name") != "a":
+            continue
+        attributes = selected.get("attributes")
+        if not isinstance(attributes, dict) or "download" in attributes or "onclick" in attributes:
+            continue
+        href = attributes.get("href")
+        if (not isinstance(href, str) or not href.strip()
+                or str(attributes.get("target") or "").casefold() not in {"", "_self"}):
+            continue
+        try:
+            destination = urlsplit(urljoin(current_url, href))
+        except ValueError:
+            continue
+        if (destination.scheme in {"http", "https"} and destination.netloc
+                and (destination.scheme, destination.netloc.casefold(), destination.path or "/")
+                != (current.scheme, current.netloc.casefold(), current.path or "/")):
+            failures.append({
+                "action_index": index,
+                "previous_action_index": index - 1,
+                "reason": "duplicate_navigation_click" if previous_ref == ref else "navigation_followup_unobserved",
+            })
     return failures
 
 
@@ -787,31 +898,31 @@ def _looks_like_llm_gateway_error(message: str) -> bool:
     )
 
 
-def _llm_failure_reason(exc: Exception) -> str:
+def _llm_failure_reason(exc: Exception) -> LlmFailureReason:
     status_code = _extract_status_code(exc)
     if status_code in {401, 403}:
-        return "authentication_failed"
+        return LlmFailureReason.AUTHENTICATION_FAILED
     if status_code == 429:
-        return "rate_limited"
+        return LlmFailureReason.RATE_LIMITED
     if status_code is not None and status_code >= 500:
-        return "upstream_http_error"
+        return LlmFailureReason.UPSTREAM_HTTP_ERROR
     if status_code is not None and status_code >= 400:
-        return "request_rejected"
+        return LlmFailureReason.REQUEST_REJECTED
     if status_code is not None:
-        return "http_error"
+        return LlmFailureReason.HTTP_ERROR
     current: BaseException | None = exc
     seen: set[int] = set()
     while current is not None and id(current) not in seen:
         seen.add(id(current))
         if isinstance(current, (TimeoutError, httpx.TimeoutException)):
-            return "timeout"
+            return LlmFailureReason.TIMEOUT
         if isinstance(current, (ConnectionError, httpx.NetworkError)):
-            return "connection_error"
+            return LlmFailureReason.CONNECTION_ERROR
         current = current.__cause__ or current.__context__
     message = str(exc).lower()
     if any(marker in message for marker in ("connection error", "connection refused", "connection reset")):
-        return "connection_error"
-    return "upstream_unavailable" if _looks_like_llm_gateway_error(message) else "unknown"
+        return LlmFailureReason.CONNECTION_ERROR
+    return LlmFailureReason.UPSTREAM_UNAVAILABLE if _looks_like_llm_gateway_error(message) else LlmFailureReason.UNKNOWN
 
 
 def _llm_error_summary(exc: Exception) -> str:
@@ -865,13 +976,14 @@ async def _invoke_llm_with_retry(
         except Exception as exc:
             elapsed_ms = (time.monotonic() - attempt_started) * 1000
             status_code = _extract_status_code(exc)
+            reason = _llm_failure_reason(exc)
             retryable = _is_retryable_error(exc)
             will_retry = retryable and attempt < max_attempts - 1
             delay = base_delay * (backoff_factor**attempt) if will_retry else 0.0
             if progress is not None:
                 report_error = getattr(progress, "on_explore_llm_attempt_error", None)
                 if callable(report_error):
-                    report_error(step, attempt + 1, _llm_failure_reason(exc), status_code, retryable)
+                    report_error(step, attempt + 1, reason.value, status_code, retryable)
                 progress.on_explore_llm_attempt_done(
                     step, attempt + 1, elapsed_ms,
                     "retry" if will_retry else "error", delay * 1000,
@@ -881,6 +993,7 @@ async def _invoke_llm_with_retry(
                     _llm_error_summary(exc),
                     status_code=status_code,
                     retryable=retryable,
+                    reason=reason,
                 ) from exc
             if not retryable:
                 raise
@@ -1025,6 +1138,7 @@ class WorkflowExplorer:
         port: int | None = None,
         progress: ProgressReporter | None = None,
         record: bool = True,
+        empty_result_message: str | None = None,
     ) -> ExploreResult:
         cfg = get_config()
         if port is None:
@@ -1074,13 +1188,15 @@ class WorkflowExplorer:
         failure_turns: list[dict[str, Any]] = []
 
         try:
-            await browser_session.navigate_to(url, new_tab=False)
+            with classify_navigation_transport():
+                await browser_session.navigate_to(url, new_tab=False)
             reporter.on_explore_start(url, workflow_description, cfg.explore_max_steps)
 
             completed_steps: list[str] = []
             completed_steps_text = "（无）"
             final_step_count = 0
             all_extraction_results: list = []
+            query_observations: dict[int, dict] = {}
             data_completion_repairs = 0
             partition_repairs = 0
             semantic_plan_repairs = 0
@@ -1272,26 +1388,47 @@ class WorkflowExplorer:
 
                 ambiguous_targets = _ambiguous_action_targets(actions_data, selector_map, tree.get("url", ""))
                 invalid_value_targets = _invalid_value_action_targets(actions_data, selector_map)
+                navigation_clicks = _unobserved_navigation_clicks(actions_data, selector_map, tree.get("url", ""))
                 invalid_extract_targets = _invalid_extract_targets(actions_data, tree)
+                invalid_bindings = _invalid_command_parameter_bindings(
+                    parsed, actions_data, result.actions, required_parameter_names, tree,
+                )
+                refreshed_extract = None
+                last_action = result.actions[-1] if result.actions else None
+                current_url = str(tree.get("url") or "")
+                if (interactive_ctrl is None and invalid_extract_targets and not invalid_bindings
+                        and len(actions_data) == 1 and actions_data[0].get("extract_mode") == "list"
+                        and not parsed.get("next_url") and _observed_form_transition(last_action, current_url)):
+                    # A result page may expose its list only after the planner's snapshot.
+                    refreshed_extract = await _observe_pending_submitted_list(
+                        browser_session, actions_data, current_url,
+                        include_main_result_context=empty_result_message is not None,
+                    )
+                    if refreshed_extract is not None:
+                        tree = refreshed_extract
+                        selector_map = tree.get("selector_map") or {}
+                        invalid_extract_targets = []
+                        invalid_bindings = _invalid_command_parameter_bindings(
+                            parsed, actions_data, result.actions, required_parameter_names, tree,
+                        )
                 repeated_extracts = (
                     _repeated_completed_extracts(actions_data, tree, result.actions, all_extraction_results)
                     if interactive_ctrl is None else []
                 )
-                invalid_bindings = _invalid_command_parameter_bindings(
-                    parsed, actions_data, result.actions, required_parameter_names, tree,
-                )
                 deferred_actions: list[dict[str, Any]] = []
-                if (ambiguous_targets or invalid_value_targets or invalid_extract_targets
+                if (ambiguous_targets or invalid_value_targets or navigation_clicks or invalid_extract_targets
                         or repeated_extracts or invalid_bindings):
                     if semantic_plan_repairs >= _MAX_SEMANTIC_PLAN_REPAIRS or step_num + 1 >= cfg.explore_max_steps:
                         raise ExploreContractError(
                             "输入或选择动作指向不可输入的链接；请使用当前实测输入控件" if invalid_value_targets else
                             "命令参数绑定不影响实际执行；请使用实测输入或选择动作" if invalid_bindings else
+                            "同一轮在跨页链接后继续点击；请点击一次后重新观察目标页" if navigation_clicks else
                             "已有成功集合被重复提取；请复用已有证据完成命令" if repeated_extracts else
                             "动作目标缺少唯一实测语义身份；请重新规划可唯一重定位的目标",
                             reason=(
                                 "value_target_incompatible" if invalid_value_targets else
                                 "parameter_binding_invalid" if invalid_bindings else
+                                str(navigation_clicks[0]["reason"]) if navigation_clicks else
                                 "duplicate_completed_extract" if repeated_extracts else
                                 "extract_selector_ungrounded" if invalid_extract_targets else "action_target_ambiguous"
                             ),
@@ -1324,6 +1461,12 @@ class WorkflowExplorer:
                         "请保留已声明参数，从当前 AX 实测输入框或选择控件规划可重放动作；"
                         "不得猜测 URL 或参数映射，也不得删除参数来伪装修正。"
                     ) if invalid_bindings else (
+                        "跨页点击门禁：下一次点击仍来自跨页之前的同一份 AX 观察："
+                        f"{json.dumps(navigation_clicks, ensure_ascii=False)}。"
+                        "本轮动作尚未执行，也未录制，累计动作索引不变。"
+                        "请只规划一次点击，以 done=false 结束本轮，再用新页面的 AX 观察决定后续动作。"
+                        "不得猜测 URL 或沿用上一页的 ref。"
+                    ) if navigation_clicks else (
                         "已有成功集合，本轮纯提取计划重复了相同页面、实测语义身份与字段："
                         f"{json.dumps(repeated_extracts, ensure_ascii=False)}。"
                         "拟重复动作尚未执行，也未录制，累计动作索引不变。"
@@ -1345,13 +1488,14 @@ class WorkflowExplorer:
                     logger.warning(
                         "步骤 %d 的值动作指向不可输入的链接，发起一次有限规划修正" if invalid_value_targets else
                         "步骤 %d 的参数绑定不影响实际执行，发起一次有限规划修正" if invalid_bindings else
+                        "步骤 %d 跨页后仍计划点击旧观察的目标，发起一次有限规划修正" if navigation_clicks else
                         "步骤 %d 的集合提取重复已完成证据，发起一次有限规划修正" if repeated_extracts else
                         "步骤 %d 的目标缺少唯一实测语义身份，发起一次有限规划修正", step_num + 1,
                     )
                     prefix = (
                         _observed_prefix_before_unobserved_extract(actions_data, tree, invalid_extract_targets)
                         if (invalid_extract_targets and not ambiguous_targets and not repeated_extracts
-                            and not invalid_bindings and not invalid_value_targets
+                            and not invalid_bindings and not invalid_value_targets and not navigation_clicks
                             and parsed.get("done", False) is False
                             and not parsed.get("next_url")) else 0
                     )
@@ -1428,10 +1572,15 @@ class WorkflowExplorer:
                     action_data: dict[str, Any],
                     _index: int,
                     action_start: int = turn_snapshot.actions_before_count,
+                    observed: dict[str, Any] | None = refreshed_extract,
                 ) -> None:
                     deadline = time.monotonic() + _EXTRACT_GROUNDING_TIMEOUT_SECONDS
                     while True:
-                        snapshot = await capture_axtree(session)
+                        snapshot = (
+                            observed if observed is not None else
+                            (await capture_axtree(session, include_main_result_context=True)
+                             if empty_result_message is not None else await capture_axtree(session))
+                        )
                         target = ground_extract_target(
                             str(action_data.get("selector") or ""),
                             snapshot.get("selector_map") or {},
@@ -1439,9 +1588,15 @@ class WorkflowExplorer:
                         )
                         if target is not None:
                             action_data["extract_target"] = target
-                            result.actions[action_start + _index].extract_target = target
+                            action_index = action_start + _index
+                            result.actions[action_index].extract_target = target
+                            if empty_result_message is not None and target.get("scope") == MAIN_RESULT_LIST_SCOPE:
+                                query_observations[action_index] = {
+                                    "url": snapshot.get("url"),
+                                    "main_result_context": snapshot.get("main_result_context"),
+                                }
                             return
-                        if time.monotonic() >= deadline:
+                        if observed is not None or time.monotonic() >= deadline:
                             raise ExploreContractError(
                                 "提取选择器未在当前页面的 AX 候选中证实；请重新探索",
                                 reason="extract_selector_ungrounded",
@@ -1456,7 +1611,7 @@ class WorkflowExplorer:
                         browser_session, actions_data, continue_on_error=False,
                         extraction_results=_extraction_results, before_extract=validate_extract,
                     )
-                except (ExploreContractError, DataCommandQualityError, LlmUnavailableError):
+                except (ExploreContractError, DataCommandQualityError, LlmUnavailableError, NavigationTransportError):
                     raise
                 except Exception as exc:
                     raise ExploreContractError(
@@ -1689,6 +1844,9 @@ class WorkflowExplorer:
                         except CollectionScopeError as exc:
                             raise ExploreContractError(str(exc), reason="collection_input_scope_invalid") from exc
 
+                    if empty_result_message is not None:
+                        _bind_explicit_empty_result(result, query_observations, empty_result_message)
+
                     _ca = parsed.get("canonical_actions", [])
                     result.canonical_actions = [a for a in _ca if isinstance(a, dict)]
                     _sp = parsed.get("selector_pool", [])
@@ -1702,7 +1860,7 @@ class WorkflowExplorer:
 
                 next_url = normalize_navigation_url(parsed.get("next_url", ""), tree.get("url", ""))
                 if next_url and next_url != tree.get("url", ""):
-                    with contextlib.suppress(OSError, RuntimeError, TimeoutError):
+                    with contextlib.suppress(OSError, RuntimeError, TimeoutError), classify_navigation_transport():
                         await browser_session.navigate_to(next_url, new_tab=False)
             else:
                 raise ExploreContractError(
@@ -1740,7 +1898,8 @@ class WorkflowExplorer:
                 if failure_turn is not None:
                     try:
                         reason = (
-                            e.reason if isinstance(e, (ExploreContractError, LlmResponseFormatError))
+                            e.reason
+                            if isinstance(e, (ExploreContractError, LlmResponseFormatError, NavigationTransportError))
                             else "exploration_cancelled" if isinstance(e, asyncio.CancelledError)
                             else "exploration_failed"
                         )

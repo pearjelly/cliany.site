@@ -371,8 +371,9 @@ def _enrich_checks(checks: list[dict[str, Any]]) -> dict[str, Any]:
     summary["ready_for_explore"] = not summary["must_fix"] and not any(
         item["name"] in {"llm", "llm_live"} for item in summary["should_fix"]
     )
-    summary["llm_live_preflight"] = _llm_live_preflight_summary(checks)
-    summary["ready_for_live_explore"] = summary["llm_live_preflight"]["ready"] is True
+    live_preflight = _llm_live_preflight_summary(checks)
+    summary["llm_live_preflight"] = live_preflight
+    summary["ready_for_live_explore"] = live_preflight["ready"] is True
     summary["capabilities"] = _build_capabilities(checks)
     generate_adapters = summary["capabilities"]["generate_adapters"]
     generate_adapters["local_blockers"] = [
@@ -384,14 +385,19 @@ def _enrich_checks(checks: list[dict[str, Any]]) -> dict[str, Any]:
     generate_adapters["ready_for_live_explore"] = summary["ready_for_live_explore"]
     if summary["ready_for_live_explore"]:
         generate_adapters["live_blockers"] = []
-    elif summary["llm_live_preflight"]["checked"]:
+    elif live_preflight["checked"]:
         generate_adapters["live_blockers"] = ["llm_live"]
     else:
         generate_adapters["live_blockers"] = ["llm_live_preflight"]
     if generate_adapters["local_ready"] and not summary["ready_for_live_explore"]:
-        generate_adapters["next_step"] = (
-            "先运行 " + _LIVE_EXPLORE_PREFLIGHT_COMMAND + "；通过后再运行 cliany-site explore。"
-        )
+        if live_preflight["checked"]:
+            generate_adapters["next_step"] = (
+                f"{live_preflight['action']} 重新运行实时预检，通过后再运行 cliany-site explore。"
+            )
+        else:
+            generate_adapters["next_step"] = (
+                "先运行 " + _LIVE_EXPLORE_PREFLIGHT_COMMAND + "；通过后再运行 cliany-site explore。"
+            )
     demo_adapter_quickstart = _demo_adapter_quickstart()
     summary["demo_adapter_quickstart"] = demo_adapter_quickstart
     summary["ready_for_demo_adapters"] = bool(demo_adapter_quickstart["available"]) and bool(
@@ -669,19 +675,26 @@ async def _run_llm_live_check(has_llm: bool, provider: str) -> dict[str, Any]:
             },
         }
 
-    from cliany_site.errors import LlmUnavailableError
-    from cliany_site.explorer.engine import _extract_status_code, _get_llm, _invoke_llm_with_retry
+    from cliany_site.errors import LlmResponseFormatError, LlmUnavailableError
+    from cliany_site.explorer.engine import (
+        _extract_status_code,
+        _get_llm,
+        _invoke_llm_with_retry,
+        _parse_llm_response,
+        _to_text,
+    )
 
     t0 = time.monotonic()
     try:
         llm = _get_llm()
-        await _invoke_llm_with_retry(
+        response = await _invoke_llm_with_retry(
             llm,
             'Reply with a JSON object only (valid json): {"status":"ok"}.',
             max_attempts=1,
             base_delay=0,
             backoff_factor=1,
         )
+        _parse_llm_response(_to_text(getattr(response, "content", None)))
         duration_ms = int((time.monotonic() - t0) * 1000)
         return {
             "name": "llm_live",
@@ -690,6 +703,22 @@ async def _run_llm_live_check(has_llm: bool, provider: str) -> dict[str, Any]:
             "details": {
                 "provider": provider,
                 "retryable": False,
+                "phase": "llm_preflight",
+            },
+        }
+    except LlmResponseFormatError as exc:
+        return {
+            "name": "llm_live",
+            "status": "warning",
+            "duration_ms": int((time.monotonic() - t0) * 1000),
+            "action": "模型服务已连接，但回复无法用于探索；请检查模型和 JSON 输出配置后再试。",
+            "details": {
+                "provider": provider,
+                "error_code": ErrorCode.E_LLM_UNAVAILABLE,
+                "message": "LLM 预检回复不符合 JSON 对象格式",
+                "retryable": False,
+                "status_code": None,
+                "reason": exc.reason,
                 "phase": "llm_preflight",
             },
         }
@@ -800,25 +829,27 @@ async def _run_checks(
         "details": {"provider": provider}
     })
 
+    openai_url_valid = True
     if provider == "openai":
         base_url = os.environ.get("CLIANY_EXPLORE_OPENAI_BASE_URL") or os.environ.get("CLIANY_OPENAI_BASE_URL")
         try:
-            normalized_base_url = _normalize_openai_base_url(base_url)
-            checks.append({
-                "name": "openai_base_url",
-                "status": "ok" if (normalized_base_url or not base_url) else "fail",
-                "duration_ms": 0,
-                "details": {"base_url": base_url}
-            })
-        except (ValueError, TypeError):
-            checks.append({
-                "name": "openai_base_url",
-                "status": "fail",
-                "duration_ms": 0,
-                "details": {"base_url": base_url}
-            })
+            openai_url_valid = bool(_normalize_openai_base_url(base_url) or not base_url)
+        except (OSError, ValueError, TypeError):
+            openai_url_valid = False
+        endpoint_details: dict[str, Any] = {"configured": bool(base_url)}
+        if not openai_url_valid:
+            endpoint_details.update(
+                error_code=ErrorCode.E_INVALID_PARAM,
+                reason="invalid_openai_base_url",
+            )
+        checks.append({
+            "name": "openai_base_url",
+            "status": "ok" if openai_url_valid else "fail",
+            "duration_ms": 0,
+            "details": endpoint_details,
+        })
 
-    if llm_live:
+    if llm_live and openai_url_valid:
         checks.append(await _run_llm_live_check(has_llm, provider))
 
     cfg = get_config()

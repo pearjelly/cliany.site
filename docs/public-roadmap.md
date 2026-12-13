@@ -1,14 +1,32 @@
 # cliany-site Public Roadmap
 
-- **Updated:** 2026-10-28
-- **Current baseline:** v0.16.396 source; [published395 receipt](https://github.com/pearjelly/cliany.site/pull/118#issuecomment-6461125771). Source is not a publication receipt.
+- **Updated:** 2026-11-12
+- **Current baseline:** v0.16.400 integration candidate source; not published.
+- **Verified publication:** v0.16.398 ([three-channel and actual PyPI acceptance](https://github.com/pearjelly/cliany.site/pull/126#issuecomment-6815068430)).
+- **Earlier publications:** [v0.16.397](https://github.com/pearjelly/cliany.site/pull/125#issuecomment-6813013687) and [v0.16.396](https://github.com/pearjelly/cliany.site/pull/121#issuecomment-6811949279).
 - **Previously published baseline, October 17:** v0.16.390 ([distribution verified; fresh-generation acceptance failed](https://github.com/pearjelly/cliany.site/pull/101#issuecomment-6224129791))
 - **Maintainer roadmap:** [roadmap-2026-q3.md](roadmap-2026-q3.md)
 - **October value plan:** [2026-10-02-october-value-plan.md](plans/2026-10-02-october-value-plan.md)
 
 cliany-site turns real browser workflows into reusable CLI commands. The Q3 roadmap below records earlier work; the October plan prioritizes verified first use and reliable real workflows.
 
-## October 28 Current Priorities
+## November 12 Current Priorities
+
+Published v0.16.398 rechecks temporarily duplicate named inputs after document initialization and refuses consecutive clicks on the same observed cross-page link before dispatch. The accepted candidate, final master and actual PyPI install each passed 3/3 real workflows and 9/9 returned-row checks separately. The [original duplicate-click failure](user-evidence/2026-11-12-duplicate-navigation-plan.md) and later provider failures remain recorded. [Issue #124](https://github.com/pearjelly/cliany.site/issues/124) remains open: the controlled input correction does not establish the cause of the intermittent public failures.
+
+The [v0.16.399 candidate](releases/v0.16.399-draft.md) combines two first-use fixes. [PR #129](https://github.com/pearjelly/cliany.site/pull/129) blocks malformed model replies during strict preflight; [PR #127](https://github.com/pearjelly/cliany.site/pull/127) retains the final attempt's sanitized reason for JSON-only callers. The two draft receipts are separate evidence. Revalidate the exact combined candidate and final master before publishing.
+
+The [v0.16.400 integration candidate](releases/v0.16.400-draft.md) combines [grounded lists, explicit zero and bounded output](https://github.com/pearjelly/cliany.site/pull/134#issuecomment-6817333134) with [pre-install compatibility checks](https://github.com/pearjelly/cliany.site/pull/135#issuecomment-6817535082). Keep the separate v0.16.399 release unchanged. Revalidate the combined build with both Python Docs and crates.io, then verify the public CLI and pinned archive before any case promotion. Local results are not public availability or independent first use.
+
+The follow-up candidate also distinguishes a still-initializing page from a missing named field. The [Chromium comparison](user-evidence/2026-11-12-missing-input-readiness.md) preserves the earlier Python Docs failure separately; it is not a root-cause claim.
+
+The same candidate surfaces [live recovery guidance](user-evidence/2026-11-12-doctor-live-recovery-hint.md) and stops copying the configured address into [doctor diagnostics](user-evidence/2026-11-12-doctor-endpoint-privacy.md). Keep the original provider failures separate and require a fresh live preflight before any further generation.
+
+Separate source follow-ups address [late result-list observations](user-evidence/2026-11-12-late-submit-extract-observation.md) and [clicks planned from the previous document](user-evidence/2026-11-12-unobserved-navigation-followup.md). The latter preserves Issue #141's distinct failure in the 2/3 Python Docs cohort. Validate the exact follow-up with fresh real exploration and returned-row comparisons before integrating; neither follow-up changes the separate v0.16.399 release.
+
+Independent first use is still 0/2 on fixed [0.16.387](first-use-trial.md). Keep A/B, first attempts, help and retries separate, and exclude maintainer tests. November 12 reached three formal Shanghai publications; do not publish another today or promote a case on these results.
+
+## October 28 Disconnect Prepublication History
 
 Published395 completed exact-source/master, official-package and three-end gates. A separate [native controlled teardown cancellation](user-evidence/2026-10-28-chrome-disconnect-cleanup.md) on actual395 left its owned Chrome and port alive. Source396 always runs bounded ownership cleanup after session teardown; real cancellation must propagate, while an external reused browser survives. This is a new stage-specific failure, not a diagnosis of historical Issue116. Initial erroneous TimeoutError assertions are retained separately: it is an already-handled OSError subclass. Require new complete source/master/package/real-workflow/CI/tagged/publication gates. The fresh online check observed2/3 formal publications today; recheck before any tag. Independent first use remains0/2 on fixed387, A/B, first failures, help and retries separate. No quota-only release or candidate promotion.
 
