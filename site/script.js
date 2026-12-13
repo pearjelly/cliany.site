@@ -232,12 +232,12 @@ const I18N = {
     en: 'v0.16.393 repairs explicit browser waits for the pinned actor backend. Observe the focused page without closing or navigating it again; pending requests do not count as ready. No extra model calls or dependencies. Official publication requires its receipt; independent first use stays0/2 on fixed387.'
   },
   'qs.modelProbeReadiness': {
-    zh: 'v0.16.399 严格预检会拦截不符合 JSON 对象格式的模型回复。探索的最终结果保留脱敏失败分类，可区分请求被拒绝与连接故障。',
-    en: 'v0.16.399 stops strict model preflight on an unusable JSON reply. The final exploration result keeps a sanitized failure category, so callers can distinguish a rejected request from a connection problem.'
+    zh: 'v0.16.400 同时包含原 v0.16.399 规划修复：严格预检会拦截不符合 JSON 对象格式的模型回复；探索的最终结果保留脱敏失败分类，可区分请求被拒绝与连接故障。',
+    en: 'Included in v0.16.400 (planned for v0.16.399): strict model preflight stops on an unusable JSON reply, and final exploration JSON keeps a sanitized failure category to distinguish rejected requests from connection problems.'
   },
   'qs.scopedSearchResults': {
-    zh: 'v0.16.400 源码核对明确零匹配，先检查提取行再限制返回条数。安装前检查兼容性；按名称输入时区分页面未就绪和缺少输入框。Doctor 不回显配置地址，并提供排查建议。crates.io 分发包仍是候选。',
-    en: 'The v0.16.400 source verifies explicit zero matches and checks rows before limiting output. Install checks catch incompatible adapters before writing. Named input distinguishes unfinished pages from missing fields. Doctor keeps the configured address private and shows recovery steps. The crates.io archive remains a candidate.'
+    zh: 'v0.16.400 合并自 v0.16.398 起的改进：核对明确零匹配并在检查提取行后限制返回条数、安装前兼容性预检、区分页面未就绪与缺少输入框、表单跳转后延迟结果与跨页点击重观察、Doctor 地址隐私保护与外部 WSS 排查文档。crates.io 分发包仍是候选。',
+    en: 'v0.16.400 rolls up changes since v0.16.398: explicit zero matches, row checks before limiting output, pre-install compatibility checks, unfinished-page vs. missing-input distinction, late-result and cross-page reobservation, private doctor endpoints with recovery steps, and external WSS doctor docs. The crates.io archive remains a candidate.'
   },
   'qs.settledInputTarget': {
     zh: 'v0.16.398 在初始化后重新核对同分的输入目标，仍有歧义则拒绝输入。探索会在执行前拦截对同一实测跨页链接的连续重复点击。',

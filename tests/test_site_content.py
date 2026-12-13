@@ -498,3 +498,25 @@ def test_site_quickstart_matches_current_ten_minute_success_path():
     assert "position: static;" in styles
     assert ".first-success-card .code-block" in styles
     assert "white-space: pre-wrap;" in styles
+
+
+def test_site_doctor_docs_use_current_json_envelope_and_external_wss_check():
+    docs = (ROOT / "site" / "docs" / "index.html").read_text(encoding="utf-8")
+    quickstart = (ROOT / "docs" / "quickstart-10min.md").read_text(encoding="utf-8")
+
+    # Legacy doctor JSON example must not remain in public docs (#147).
+    assert '{"success": true, "data": {"cdp": true' not in docs
+    assert '"ok": true' in docs
+    assert '"name": "cdp"' in docs
+    assert '"ready_for_explore": false' in docs
+    assert '"code": "E_CDP_UNAVAILABLE"' in docs
+    assert "data.checks[]" in docs
+    assert "error.details.checks[]" in docs
+    assert "CLIANY_CDP_TIMEOUT=15 cliany-site doctor --json" in docs
+    assert "CLIANY_CDP_URL" in docs
+    assert "CLIANY_CDP_TIMEOUT" in docs
+
+    assert "CLIANY_CDP_TIMEOUT=15 cliany-site doctor --json" in quickstart
+    assert "data.checks[]" in quickstart
+    assert "error.details.checks[]" in quickstart
+

@@ -106,11 +106,12 @@
       <main>
         <h1>cliany-site 文档</h1>
         <p class="intro-meta">v0.16.400 · Python ≥ 3.11 · MIT License · <a href="https://github.com/pearjelly/cliany.site">GitHub</a> · <a href="https://pypi.org/project/cliany-site/">PyPI</a></p>
-        <p>这是 v0.16.400 的源码文档；正式分发以 GitHub、PyPI 与官网发布收据为准。独立报告仍为 0/2，人工试用固定在已发布 0.16.387。</p>
+        <p>这是 v0.16.400 的源码文档（原规划的 v0.16.399 未单独发布，其修复一并包含于 v0.16.400）；正式分发以 GitHub、PyPI 与官网发布收据为准。独立报告仍为 0/2，人工试用固定在已发布 0.16.387。</p>
         <p>生成单列表搜索时，可用 <code>--empty-result-message</code> 声明已核对的零匹配文案，用 <code>--with-result-limit</code> 生成输出条数参数。缺失区域不是零匹配；返回前缀也不隐藏其后的已检查坏行。安装预检会在写入前报告缺失的运行时功能。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/semantic-extract-targets.md">结果校验及使用边界</a>。</p>
         <p>按名称输入时，如果页面仍在初始化、输入框尚未出现，原有等待预算耗尽后返回 <code>E_PAGE_NOT_READY / document_not_ready</code>。页面就绪而无匹配仍返回 <code>E_SELECTOR_NOT_FOUND</code>，不会自动重试输入或提交。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-missing-input-readiness.md">受控浏览器对照</a>。</p>
         <p>严格模型预检失败后，<code>error.hint</code> 会显示排查建议。诊断用 <code>openai_base_url.details.configured</code> 表示是否设置了自定义地址，不回显地址。无法解析的地址在请求前返回 <code>E_INVALID_PARAM</code>。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-doctor-endpoint-privacy.md">诊断字段迁移</a>。</p>
-        <p>v0.16.399 在严格模型预检中拒绝不可解析或不是 JSON 对象的回复。CLI、SDK 和 HTTP 探索失败时，最终结果可保留脱敏的 <code>error.details.reason</code>。不增加请求或重试；预检通过不代表工作流通过。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/llm-retry-diagnostics.md">模型失败诊断</a>。</p>
+        <p>v0.16.400 同时包含原 v0.16.399 规划的两项模型诊断修复：在严格模型预检中拒绝不可解析或不是 JSON 对象的回复；CLI、SDK 和 HTTP 探索失败时，最终结果可保留脱敏的 <code>error.details.reason</code>。不增加请求或重试；预检通过不代表工作流通过。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/llm-retry-diagnostics.md">模型失败诊断</a>。</p>
+        <p>探索在确认表单提交跳转后会等待并重新观察延迟出现的结果列表，并在同一轮连续规划两个跨页点击时要求先重新观察目标页，不会执行基于旧页面的过期第二次点击。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-late-submit-extract-observation.md">延迟结果重观察</a> · <a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-unobserved-navigation-followup.md">跨页观察边界</a>。</p>
         <p>v0.16.398 按名称输入时在文档初始化后重新观察可访问性树，再判定同分目标。临时重复项消失后才输入；仍有歧义则报 <code>target_ambiguous</code>，不输入、不提交。保留原 10 秒只读观察预算、显式 ref 和验证页检查。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-settled-input-target.md">浏览器复现证据</a>。</p>
         <p>探索在执行和录制前拒绝同一轮连续点击同一个实测跨页链接的计划，沿用原有一次修正机会，要求点击一次后重新观察。不会改写旧命令或为重复点击增加重试。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-duplicate-navigation-plan.md">候选失败及复测</a>。</p>
         <p>v0.16.397 把已识别的 Chrome 网页连接失败与 CDP 不可用区分开。导航、探索和 SDK 回放返回 <code>E_PAGE_NOT_READY</code>，详情含 <code>reason=navigation_transport_failed</code> 与固定错误标记；对应 HTTP 失败为 503。回放在后续输入前停止，不自动重试，也不增加超时。请先在普通浏览器确认页面可访问。<a href="https://github.com/pearjelly/cliany.site/blob/master/docs/user-evidence/2026-11-12-navigation-transport.md">复现证据及边界</a>。</p>
@@ -197,8 +198,51 @@ cliany-site cases --status active</code></pre>
         <p>能力门禁失败时，JSON 会在 <code>error.details</code> 保留完整 <code>checks</code> / <code>summary</code>；缺少 Chrome/CDP 返回 <code>E_CDP_UNAVAILABLE</code>，没有 LLM key 返回 <code>E_LLM_DISABLED</code>，provider 上游不可用则保留 <code>E_LLM_UNAVAILABLE</code>，方便自动化修复正确依赖或稍后重试。普通 <code>doctor --json</code> 在硬检查失败时也返回同一套稳定错误码，不会退回通用 <code>E_UNKNOWN</code>。普通 <code>doctor --llm-live</code> 也会把缺少 key 指向配置修复，把上游错误指向重试。</p>
         <p>实时模型检查若因 TLS、DNS、拒绝连接或超时失败，<code>error.details.summary.llm_live_preflight.transport_reason</code> 会给出安全的分类，<code>action</code> 会给出对应排查方向；TLS 握手失败并不能证明密钥无效。</p>
         <p>只配置另一家 provider 的密钥不会让当前探索 provider 就绪。上游返回 HTTP 401/403 时，预检返回不可重试的 <code>E_LLM_AUTH_FAILED</code>，仅保留状态码和安全修复建议，不回显上游响应正文。</p>
-        <p>返回示例：</p>
-        <pre><code>{"success": true, "data": {"cdp": true, "llm": true, "adapters_dir": true}}</code></pre>
+        <p>返回示例（未配置模型密钥、仅外部或本地 Chrome CDP 可用时，退出码 0）：</p>
+        <pre><code>{
+  "ok": true,
+  "version": "1",
+  "command": "doctor",
+  "data": {
+    "checks": [
+      {"name": "cdp", "status": "ok", "duration_ms": 0, "details": null},
+      {"name": "llm", "status": "warning", "duration_ms": 0, "details": null},
+      {"name": "dirs", "status": "ok", "duration_ms": 0, "details": {"adapters_dir": "~/.cliany-site/adapters", "sessions_dir": "~/.cliany-site/sessions"}}
+    ],
+    "summary": {
+      "ready_for_existing_adapters": true,
+      "ready_for_explore": false,
+      "ready_for_live_explore": false
+    }
+  },
+  "error": null,
+  "meta": {"duration_ms": 42, "source": "builtin"}
+}</code></pre>
+        <p>硬检查失败示例（例如 Chrome CDP 不可达或超时，退出码 1）：</p>
+        <pre><code>{
+  "ok": false,
+  "version": "1",
+  "command": "doctor",
+  "data": null,
+  "error": {
+    "code": "E_CDP_UNAVAILABLE",
+    "message": "检查失败: cdp",
+    "details": {
+      "checks": [
+        {"name": "cdp", "status": "fail", "duration_ms": 0, "details": null}
+      ],
+      "summary": {
+        "ready_for_existing_adapters": false,
+        "ready_for_explore": false
+      }
+    }
+  },
+  "meta": {"duration_ms": 2005, "source": "builtin"}
+}</code></pre>
+        <h3>排查外部 Chrome / WSS 连通性（无需先配置模型）</h3>
+        <p>在配置模型密钥之前，可以先验证 cliany-site 能否连通外部管理的 Chrome。通过环境变量（如 <code>CLIANY_CDP_URL</code>）安全注入完整 WSS 地址，不要把凭据或带认证参数的地址写入公开日志，然后运行：</p>
+        <pre><code>CLIANY_CDP_TIMEOUT=15 cliany-site doctor --json</code></pre>
+        <p>解析 JSON 时：连接成功（退出码 0、<code>ok=true</code>）从 <code>data.checks[]</code> 查找 <code>name == "cdp"</code>；硬检查失败（退出码 1、<code>ok=false</code>、<code>error.code == "E_CDP_UNAVAILABLE"</code>）从 <code>error.details.checks[]</code> 读取同一项。<code>cdp</code> 项为 <code>ok</code> 时，若尚未配置模型密钥，<code>data.summary.ready_for_explore</code> 仍为 <code>false</code>，这不影响验证外部浏览器连通性或执行已有 adapter。<code>CLIANY_CDP_TIMEOUT</code> 默认为 <code>2.0</code> 秒；遇到延迟不确定的外部 WSS，建议先用较宽的超时（例如 <code>15</code> 秒）复测，再核查地址路径与认证参数。</p>
 
         <h2 id="login">login — 保存登录状态</h2>
         <p>打开目标 URL，等待用户在浏览器中完成登录，然后加密保存适用于目标主机的 Cookie。加密不可用时保存失败，不会回退写入明文；显式指定的 Session 缺失或无法读取时，导航会在打开页面前报错。当前不支持恢复 LocalStorage；依赖它的站点需重新登录。</p>
@@ -339,6 +383,8 @@ cliany-site workflow validate workflow.yaml --json</code></pre>
         <table>
           <tr><th>变量</th><th>默认值</th><th>说明</th></tr>
           <tr><td><code>CLIANY_RUNTIME_HOME</code></td><td><code>~/.cliany-site</code></td><td>独立运行文件目录；demo 子进程继承，不改变 Chrome 的 OS HOME</td></tr>
+          <tr><td><code>CLIANY_CDP_URL</code></td><td>—</td><td>外部管理的 Chrome CDP 地址（HTTP discovery 或完整 <code>ws://</code> / <code>wss://</code> 地址）</td></tr>
+          <tr><td><code>CLIANY_CDP_TIMEOUT</code></td><td><code>2.0</code></td><td>CDP 连通探测与页面查询超时（秒）；排查高延迟外部 WSS 时可调大（如 <code>15</code>）</td></tr>
           <tr><td><code>CLIANY_LLM_PROVIDER</code></td><td>—</td><td><code>anthropic</code> 或 <code>openai</code></td></tr>
           <tr><td><code>CLIANY_ANTHROPIC_API_KEY</code></td><td>—</td><td>Anthropic API Key</td></tr>
           <tr><td><code>CLIANY_OPENAI_API_KEY</code></td><td>—</td><td>OpenAI API Key</td></tr>
