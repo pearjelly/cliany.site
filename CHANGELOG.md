@@ -11,6 +11,26 @@
 
 - Continue evidence-led browser workflow improvements; independent first use, candidate promotion and alpha readiness remain separate gates.
 
+## [0.16.400] - 2026-11-13
+
+### Added
+
+- Generated single-list searches can opt into `--empty-result-message` for a separately confirmed zero-match message and `--with-result-limit` for a returned prefix. Replay checks the current query, verifies inspected rows before limiting output, and rejects missing or ambiguous results. [Workflow contract](docs/semantic-extract-targets.md).
+
+### Fixed
+
+- Ground a single native list of linked headings inside the main landmark without relying on viewport clipping. Ignore pagination and nested metadata; refuse competing result regions. [Browser evidence](docs/user-evidence/2026-11-12-main-result-list.md).
+- Named input reports `E_PAGE_NOT_READY / document_not_ready` if initialization is still pending when the input is absent. A ready document without a match still reports `E_SELECTOR_NOT_FOUND`. The observation budget and explicit refs are unchanged. [Chromium controls](docs/user-evidence/2026-11-12-missing-input-readiness.md).
+- Doctor reports the next recovery action after a failed live check without retrying the probe. The endpoint check exposes only `details.configured`, never the configured address, and rejects unparseable endpoints before contacting the provider. [Recovery guidance](docs/user-evidence/2026-11-12-doctor-live-recovery-hint.md) · [Endpoint migration](docs/user-evidence/2026-11-12-doctor-endpoint-privacy.md).
+- Reject incompatible generated runtime imports during marketplace dry-run and before any adapter or backup files are written, including with `--force`. No package code is executed by the compatibility check. [Public package reproduction](docs/user-evidence/2026-11-12-market-runtime-preflight.md).
+
+## [0.16.399] - 2026-11-13
+
+### Fixed
+
+- Stop strict live `doctor` when the provider responds but its probe reply is not a usable JSON object. Return a fixed format reason and keep local readiness distinct from live readiness, without making another request. [Reproduction](https://github.com/pearjelly/cliany.site/issues/128).
+- Preserve the final model attempt's sanitized `error.details.reason` in CLI, SDK and HTTP exploration results. Callers can distinguish connection failures, timeouts and rejected requests without retaining progress logs. Existing retry behavior and error codes are unchanged. [Diagnostic contract](docs/llm-retry-diagnostics.md).
+
 ## [0.16.398] - 2026-11-12
 
 ### Fixed
@@ -3606,7 +3626,9 @@
 - 修复合并周期保留 selector/extract_mode/fields_map 的问题
 - 修正 QA 测试断言与实际 API 对齐
 
-[Unreleased]: https://github.com/pearjelly/cliany.site/compare/v0.16.398...HEAD
+[Unreleased]: https://github.com/pearjelly/cliany.site/compare/v0.16.400...HEAD
+[0.16.400]: https://github.com/pearjelly/cliany.site/compare/v0.16.399...v0.16.400
+[0.16.399]: https://github.com/pearjelly/cliany.site/compare/v0.16.398...v0.16.399
 [0.16.398]: https://github.com/pearjelly/cliany.site/compare/v0.16.397...v0.16.398
 [0.16.397]: https://github.com/pearjelly/cliany.site/compare/v0.16.396...v0.16.397
 [0.16.396]: https://github.com/pearjelly/cliany.site/compare/v0.16.395...v0.16.396
