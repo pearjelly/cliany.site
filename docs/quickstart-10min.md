@@ -44,6 +44,14 @@ cliany-site doctor
 cliany-site doctor --json
 ```
 
+如果在配置模型之前想先排查外部管理的 Chrome / WSS 连通性，可通过环境变量 `CLIANY_CDP_URL` 安全注入完整 WSS 地址后运行（`CLIANY_CDP_TIMEOUT` 默认为 `2.0` 秒，遇到延迟不确定的外部 WSS 可先放宽超时复测，再查地址和授权）：
+
+```bash
+CLIANY_CDP_TIMEOUT=15 cliany-site doctor --json
+```
+
+连接成功时（退出码 0、`ok=true`），从 `data.checks[]` 查找 `name == "cdp"`；硬检查失败时（退出码 1、`error.code == "E_CDP_UNAVAILABLE"`），从 `error.details.checks[]` 读取同一项。未配置模型时，即使 `cdp` 为 `ok`，`data.summary.ready_for_explore` 仍为 `false`。
+
 需要能力门禁时运行：
 
 ```bash

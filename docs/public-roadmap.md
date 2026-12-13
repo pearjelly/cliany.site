@@ -1,7 +1,7 @@
 # cliany-site Public Roadmap
 
-- **Updated:** 2026-11-12
-- **Current baseline:** v0.16.400 integration candidate source; not published.
+- **Updated:** 2026-12-13
+- **Current baseline:** v0.16.400 release preparation (`v0.16.398..HEAD`, rolling up the unpublished v0.16.399 candidate).
 - **Verified publication:** v0.16.398 ([three-channel and actual PyPI acceptance](https://github.com/pearjelly/cliany.site/pull/126#issuecomment-6815068430)).
 - **Earlier publications:** [v0.16.397](https://github.com/pearjelly/cliany.site/pull/125#issuecomment-6813013687) and [v0.16.396](https://github.com/pearjelly/cliany.site/pull/121#issuecomment-6811949279).
 - **Previously published baseline, October 17:** v0.16.390 ([distribution verified; fresh-generation acceptance failed](https://github.com/pearjelly/cliany.site/pull/101#issuecomment-6224129791))
@@ -9,6 +9,10 @@
 - **October value plan:** [2026-10-02-october-value-plan.md](plans/2026-10-02-october-value-plan.md)
 
 cliany-site turns real browser workflows into reusable CLI commands. The Q3 roadmap below records earlier work; the October plan prioritizes verified first use and reliable real workflows.
+
+## December 13 Release Preparation
+
+The planned `v0.16.399` candidate is skipped as a standalone tag and rolled into [v0.16.400](releases/v0.16.400-draft.md) from `v0.16.398..HEAD`, together with `02b9e5fd`, PR `#142`, PR `#143`, PR `#122`, and the `#147` doctor documentation update (current JSON envelope and external Chrome WSS connectivity checks with `CLIANY_CDP_TIMEOUT`). Issues `#141` and `#131` stay open until post-release verification on published `v0.16.400`; `browser-use` 1.x migration will be handled in a dedicated follow-up effort.
 
 ## November 12 Current Priorities
 
