@@ -31,9 +31,14 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+    from typing import TypeVar
+
     from browser_use.browser.session import BrowserSession
 
     from cliany_site.browser.cdp import CDPConnection
+
+    _T = TypeVar("_T")
 
 from cliany_site.browser.navigation import NavigationTransportError, classify_navigation_transport
 from cliany_site.config import get_config
@@ -902,7 +907,7 @@ class ClanySite:
 # ---------------------------------------------------------------------------
 
 
-def _run_async(coro: Any) -> dict[str, Any]:
+def _run_async(coro: Coroutine[Any, Any, _T]) -> _T:
     """在新事件循环中运行协程。如果已有事件循环，使用 nest_asyncio 或创建新线程。"""
     try:
         loop = asyncio.get_running_loop()
@@ -916,7 +921,7 @@ def _run_async(coro: Any) -> dict[str, Any]:
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(asyncio.run, coro)
-        result: dict[str, Any] = future.result()
+        result: _T = future.result()
         return result
 
 
